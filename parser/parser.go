@@ -58,6 +58,13 @@ var (
 	// Group 1: The command to be executed.
 	reFindRuleBody = regexp.MustCompile(`^\t+(.*)`)
 
+	// Conditional directives can separate recipe lines. Match the shape of
+	// their arguments so targets (else:) and assignments (ifdef :=) still
+	// end the recipe. A directive may also start with "else if".
+	reConditionalDirective = regexp.MustCompile(`^(?:(?:else[ \t]+)?(?:` +
+		`ifn?def[ \t]+[^ \t#:=+?!]|ifn?eq[ \t]+[('"\\])|` +
+		`(?:else|endif)(?:[ \t]*#|$))`)
+
 	// reFindSimpleVariable captures simple/immediate variable assignments.
 	// This includes ':=', '::=', and ':::='.
 	// Group 1: The variable name (alphanumeric, underscore, dot, hyphen).
@@ -234,7 +241,6 @@ func parseRuleOrVariable(scanner *MakefileScanner) (ret interface{}, err error) 
 
 	if matches := reFindRule.FindStringSubmatch(line); matches != nil {
 		beginLineNumber := startLineNumber - 1
-		scanner.Scan()
 
 		// Handle inline recipe syntax: target: deps ; recipe
 		rawDeps := strings.TrimSpace(matches[2])
@@ -258,10 +264,20 @@ func parseRuleOrVariable(scanner *MakefileScanner) (ret interface{}, err error) 
 			ruleBody = append(ruleBody, inlineRecipe)
 		}
 
-		// collect tab-indented body lines after the rule
-		for bodyMatches := reFindRuleBody.FindStringSubmatch(scanner.Text()); bodyMatches != nil; bodyMatches = reFindRuleBody.FindStringSubmatch(scanner.Text()) {
-			ruleBody = append(ruleBody, strings.TrimSpace(bodyMatches[1]))
-			scanner.Scan()
+		for scanner.Scan() {
+			text := scanner.Text()
+			// Check for a recipe first. A tab-indented comment belongs to the shell.
+			if bodyMatches := reFindRuleBody.FindStringSubmatch(text); bodyMatches != nil {
+				ruleBody = append(ruleBody, strings.TrimSpace(bodyMatches[1]))
+				continue
+			}
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") || reConditionalDirective.MatchString(trimmed) {
+				readContinuedLine(scanner)
+				continue
+			}
+			// Leave the scanner on the first line outside the recipe.
+			break
 		}
 
 		ret = Rule{
