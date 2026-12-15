@@ -336,6 +336,41 @@ SHELL != echo hi
 	assert.Contains(t, varNames, "SHELL")
 }
 
+func TestParse_DotVariablesAreNotSpecialTargets(t *testing.T) {
+	t.Parallel()
+	makefile := `
+SHELL := /bin/bash
+.SHELLFLAGS := -c
+.SHELLFLAGS := -ueo pipefail -c
+
+.PHONY: all clean test
+
+all:
+clean:
+test:
+`
+	tmp := writeTempMakefile(t, makefile)
+	defer os.Remove(tmp)
+
+	ret, err := Parse(tmp)
+	require.NoError(t, err)
+
+	targets := make([]string, len(ret.Rules))
+	for i, r := range ret.Rules {
+		targets[i] = r.Target
+	}
+
+	assert.NotContains(t, targets, ".SHELLFLAGS")
+	assert.ElementsMatch(t, []string{".PHONY", "all", "clean", "test"}, targets)
+
+	varNames := make([]string, len(ret.Variables))
+	for i, v := range ret.Variables {
+		varNames[i] = v.Name
+	}
+
+	assert.Contains(t, varNames, ".SHELLFLAGS")
+}
+
 func TestParse_MultilinePhonyDeclaration(t *testing.T) {
 	t.Parallel()
 	ret, err := Parse("../fixtures/multiline_phony.make")
