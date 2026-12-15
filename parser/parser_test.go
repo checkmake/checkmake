@@ -127,6 +127,95 @@ build: clean ${BUILD_DIR}
 	assert.Equal(t, "@echo building...", ret.Rules[0].Body[0])
 }
 
+func TestParse_RecipeAfterCommentsAndConditionals(t *testing.T) {
+	t.Parallel()
+	makefile := `output.txt: input.txt
+  # Copy the input.
+
+	cp -p $< $@
+
+%.pdf: %.svg
+ifdef RSVG_CONVERT_VERSION
+	rsvg-convert -f pdf -o $@ $<
+else
+  ifdef INKSCAPE_VERSION
+	inkscape $< --export-filename=$@
+  else
+	convert $< $@
+  endif
+endif
+
+.PHONY: all
+all:
+`
+	tmp := writeTempMakefile(t, makefile)
+	defer os.Remove(tmp)
+	ret, err := Parse(tmp)
+	require.NoError(t, err)
+
+	require.Len(t, ret.Rules, 4)
+	assert.Equal(t, "output.txt", ret.Rules[0].Target)
+	assert.Equal(t, 1, ret.Rules[0].LineNumber)
+	assert.Equal(t, []string{"cp -p $< $@"}, ret.Rules[0].Body)
+	assert.Equal(t, "%.pdf", ret.Rules[1].Target)
+	assert.Equal(t, 6, ret.Rules[1].LineNumber)
+	assert.Equal(t, []string{
+		"rsvg-convert -f pdf -o $@ $<",
+		"inkscape $< --export-filename=$@",
+		"convert $< $@",
+	}, ret.Rules[1].Body)
+	assert.Equal(t, ".PHONY", ret.Rules[2].Target)
+	assert.Equal(t, []string{"all"}, ret.Rules[2].Dependencies)
+	assert.Empty(t, ret.Rules[3].Body)
+}
+
+func TestParse_RecipeConditionalBranchesAndBoundaries(t *testing.T) {
+	t.Parallel()
+	makefile := `all: ; echo inline
+  ifeq ($(MODE), first)
+	# shell comment
+	if true; then echo shell; fi
+  else ifeq ($(MODE), second)
+	echo second
+  else ifneq "$(MODE)" ""
+	echo other
+  endif # End of recipe branches.
+empty:
+  ifndef FLAG
+  # No recipes in this branch.
+  endif
+.PHONY: all empty
+else:
+	echo target named else
+ifdef := value
+final:
+	echo at EOF`
+	tmp := writeTempMakefile(t, makefile)
+	defer os.Remove(tmp)
+	ret, err := Parse(tmp)
+	require.NoError(t, err)
+
+	require.Len(t, ret.Rules, 5)
+	assert.Equal(t, []string{
+		"echo inline",
+		"# shell comment",
+		"if true; then echo shell; fi",
+		"echo second",
+		"echo other",
+	}, ret.Rules[0].Body)
+	assert.Equal(t, "empty", ret.Rules[1].Target)
+	assert.Empty(t, ret.Rules[1].Body)
+	assert.Equal(t, ".PHONY", ret.Rules[2].Target)
+	assert.Equal(t, "else", ret.Rules[3].Target)
+	assert.Equal(t, []string{"echo target named else"}, ret.Rules[3].Body)
+	assert.Equal(t, "final", ret.Rules[4].Target)
+	assert.Equal(t, 18, ret.Rules[4].LineNumber)
+	assert.Equal(t, []string{"echo at EOF"}, ret.Rules[4].Body)
+	require.Len(t, ret.Variables, 1)
+	assert.Equal(t, "ifdef", ret.Variables[0].Name)
+	assert.Equal(t, "value", ret.Variables[0].Assignment)
+}
+
 func TestParse_PatternAndPhonyRules(t *testing.T) {
 	t.Parallel()
 	makefile := `
