@@ -336,6 +336,36 @@ SHELL != echo hi
 	assert.Contains(t, varNames, "SHELL")
 }
 
+func TestParse_MakeFunctionCallsWithColonsAreNotRules(t *testing.T) {
+	t.Parallel()
+	makefile := `
+BAD := something
+
+ifneq ($(BAD),)
+$(error Unknown value: $(BAD))
+endif
+
+$(info Building with: $(BAD))
+$(warning Note: this is a warning)
+
+.PHONY: all
+all:
+	@echo hi
+`
+	tmp := writeTempMakefile(t, makefile)
+	defer os.Remove(tmp)
+
+	ret, err := Parse(tmp)
+	require.NoError(t, err)
+
+	targets := make([]string, len(ret.Rules))
+	for i, r := range ret.Rules {
+		targets[i] = r.Target
+	}
+
+	assert.Equal(t, []string{".PHONY", "all"}, targets)
+}
+
 func TestParse_MultilinePhonyDeclaration(t *testing.T) {
 	t.Parallel()
 	ret, err := Parse("../fixtures/multiline_phony.make")
