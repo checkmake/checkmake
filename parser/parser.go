@@ -124,26 +124,10 @@ func Parse(filepath string) (ret Makefile, err error) {
 	}
 
 	for {
-		switch {
-		case strings.HasPrefix(scanner.Text(), "#"):
+		if strings.HasPrefix(scanner.Text(), "#") {
 			// parse comments here, ignoring them for now
 			scanner.Scan()
-		case strings.HasPrefix(scanner.Text(), "."):
-			startLineNumber := scanner.LineNumber
-			line := readContinuedLine(scanner)
-			if matches := reFindSpecialTarget.FindStringSubmatch(line); matches != nil {
-				// Treat special targets like .PHONY or .DEFAULT_GOAL as rules, not variables
-				specialRule := Rule{
-					Target:       strings.TrimSpace(matches[1]),
-					Dependencies: strings.Fields(strings.TrimSpace(matches[2])),
-					Body:         nil,
-					FileName:     filepath,
-					LineNumber:   startLineNumber,
-				}
-				ret.Rules = append(ret.Rules, specialRule)
-			}
-			scanner.Scan()
-		default:
+		} else {
 			// parse target or variable here, the function advances the scanner
 			// itself to be able to detect rule bodies
 			ruleOrVariable, parseError := parseRuleOrVariable(scanner)
@@ -156,7 +140,6 @@ func Parse(filepath string) (ret Makefile, err error) {
 			case Variable:
 				ret.Variables = append(ret.Variables, v)
 			}
-
 		}
 
 		if scanner.Finished {
@@ -227,6 +210,19 @@ func parseRuleOrVariable(scanner *MakefileScanner) (ret interface{}, err error) 
 			SimplyExpanded: isSimple,
 			FileName:       scanner.FileHandle.Name(),
 			LineNumber:     startLineNumber,
+		}
+		scanner.Scan()
+		return
+	}
+
+	if matches := reFindSpecialTarget.FindStringSubmatch(line); matches != nil {
+		// Treat special targets like .PHONY or .DEFAULT_GOAL as rules, not variables
+		ret = Rule{
+			Target:       strings.TrimSpace(matches[1]),
+			Dependencies: strings.Fields(strings.TrimSpace(matches[2])),
+			Body:         nil,
+			FileName:     scanner.FileHandle.Name(),
+			LineNumber:   startLineNumber,
 		}
 		scanner.Scan()
 		return
