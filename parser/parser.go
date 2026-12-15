@@ -82,6 +82,24 @@ var (
 	reFindSpecialTarget = regexp.MustCompile(`^(\.[A-Za-z_]+)\s*:(.*)`)
 )
 
+// hasTopLevelColon reports whether line has a colon outside Make
+// function and variable references such as $(...) and ${...}.
+func hasTopLevelColon(line string) bool {
+	depth := 0
+	for i := 0; i < len(line); i++ {
+		switch {
+		case line[i] == '$' && i+1 < len(line) && (line[i+1] == '(' || line[i+1] == '{'):
+			depth++
+			i++
+		case depth > 0 && (line[i] == ')' || line[i] == '}'):
+			depth--
+		case depth == 0 && line[i] == ':':
+			return true
+		}
+	}
+	return false
+}
+
 // hasLineContinuation reports whether s ends in an odd number of trailing
 // backslashes. In Make syntax a line ending in a single (unescaped)
 // backslash continues onto the next physical line.
@@ -232,7 +250,7 @@ func parseRuleOrVariable(scanner *MakefileScanner) (ret interface{}, err error) 
 		return
 	}
 
-	if matches := reFindRule.FindStringSubmatch(line); matches != nil {
+	if matches := reFindRule.FindStringSubmatch(line); matches != nil && hasTopLevelColon(line) {
 		beginLineNumber := startLineNumber - 1
 		scanner.Scan()
 
