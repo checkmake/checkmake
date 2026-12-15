@@ -183,10 +183,12 @@ target1 target2 : dep
 
 	ret, err := Parse(tmp)
 	require.NoError(t, err)
-	require.Len(t, ret.Rules, 1)
+	require.Len(t, ret.Rules, 2)
 
-	assert.Equal(t, "target1 target2", ret.Rules[0].Target)
+	assert.Equal(t, "target1", ret.Rules[0].Target)
+	assert.Equal(t, "target2", ret.Rules[1].Target)
 	assert.Contains(t, ret.Rules[0].Dependencies, "dep")
+	assert.Contains(t, ret.Rules[1].Dependencies, "dep")
 }
 
 func TestParse_InlineRecipeAfterColon(t *testing.T) {
@@ -220,13 +222,15 @@ target1 target2 : dep1 dep2 ; echo "combo build"
 
 	ret, err := Parse(tmp)
 	require.NoError(t, err)
-	require.Len(t, ret.Rules, 1)
+	require.Len(t, ret.Rules, 2)
 
-	rule := ret.Rules[0]
-	assert.Equal(t, "target1 target2", rule.Target)
-	assert.Equal(t, []string{"dep1", "dep2"}, rule.Dependencies)
-	assert.Contains(t, rule.Body[0], "combo build")
-	assert.Contains(t, rule.Body[1], "more lines")
+	for i, target := range []string{"target1", "target2"} {
+		rule := ret.Rules[i]
+		assert.Equal(t, target, rule.Target)
+		assert.Equal(t, []string{"dep1", "dep2"}, rule.Dependencies)
+		assert.Contains(t, rule.Body[0], "combo build")
+		assert.Contains(t, rule.Body[1], "more lines")
+	}
 }
 
 func TestParse_FileExtAndVariableTargets(t *testing.T) {
@@ -334,6 +338,28 @@ SHELL != echo hi
 	assert.Contains(t, varNames, "VAR")
 	assert.Contains(t, varNames, "APPEND")
 	assert.Contains(t, varNames, "SHELL")
+}
+
+func TestParse_MultipleTargetsShareRecipe(t *testing.T) {
+	t.Parallel()
+	makefile := `
+.PHONY: all clean test
+
+all clean test:
+	@echo Target $@
+`
+	tmp := writeTempMakefile(t, makefile)
+	defer os.Remove(tmp)
+
+	ret, err := Parse(tmp)
+	require.NoError(t, err)
+
+	targets := make([]string, len(ret.Rules))
+	for i, r := range ret.Rules {
+		targets[i] = r.Target
+	}
+
+	assert.Equal(t, []string{".PHONY", "all", "clean", "test"}, targets)
 }
 
 func TestParse_MultilinePhonyDeclaration(t *testing.T) {

@@ -153,6 +153,8 @@ func Parse(filepath string) (ret Makefile, err error) {
 			switch v := ruleOrVariable.(type) {
 			case Rule:
 				ret.Rules = append(ret.Rules, v)
+			case RuleList:
+				ret.Rules = append(ret.Rules, v...)
 			case Variable:
 				ret.Variables = append(ret.Variables, v)
 			}
@@ -264,12 +266,26 @@ func parseRuleOrVariable(scanner *MakefileScanner) (ret interface{}, err error) 
 			scanner.Scan()
 		}
 
-		ret = Rule{
-			Target:       strings.TrimSpace(matches[1]),
-			Dependencies: deps,
-			Body:         ruleBody,
-			FileName:     scanner.FileHandle.Name(),
-			LineNumber:   beginLineNumber,
+		targets := strings.Fields(strings.TrimSpace(matches[1]))
+		if len(targets) == 0 {
+			targets = []string{strings.TrimSpace(matches[1])}
+		}
+
+		rules := make(RuleList, 0, len(targets))
+		for _, target := range targets {
+			rules = append(rules, Rule{
+				Target:       target,
+				Dependencies: deps,
+				Body:         ruleBody,
+				FileName:     scanner.FileHandle.Name(),
+				LineNumber:   beginLineNumber,
+			})
+		}
+
+		if len(rules) == 1 {
+			ret = rules[0]
+		} else {
+			ret = rules
 		}
 		return
 	}
