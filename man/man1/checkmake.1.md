@@ -27,7 +27,8 @@ configurable rules being run against a Makefile or a set of `\*.mk` files.
 :    Enable debug output for troubleshooting.
 
 **--config** *path*
-:    Specify the configuration file to read (default: `checkmake.ini`).
+:    Specify the configuration file to read (default: `checkmake.ini`,
+     falling back to `.checkmake.ini`).
 
 **--format** *format*
 :    Set a custom output format using Go’s `text/template` syntax.
@@ -87,13 +88,14 @@ configurable rules being run against a Makefile or a set of `\*.mk` files.
 
 # CONFIGURATION
 By default checkmake looks for a `checkmake.ini` file in the same
-folder it's executed in, and then as fallback in `~/checkmake.ini`.
-This can be overridden by passing the `--config=` argument pointing it
-to a different configuration file. With the configuration file the
-`[default]` section is for checkmake itself while sections named after
-the rule names are passed to the rules as their configuration. All
-keys/values are hereby treated as strings and passed to the rule in a
-string/string map.
+folder it's executed in, then for a `.checkmake.ini` file in that folder,
+and then for the same two names in the user's home directory, in that
+order. The first file found is used. This can be overridden by passing the
+`--config=` argument pointing it to a different configuration file. With the
+configuration file the `[default]` section is for checkmake itself while
+sections named after the rule names are passed to the rules as their
+configuration. All keys/values are hereby treated as strings and passed to the
+rule in a string/string map.
 
 The following configuration options for checkmake itself are supported within
 the `default` section:

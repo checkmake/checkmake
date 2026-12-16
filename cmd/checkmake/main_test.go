@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -334,4 +335,90 @@ func TestCheckmake_FormatAndOutputAreMutuallyExclusive(t *testing.T) {
 	// "if any flags in the group [format output] are set none of the others can be; [format output] were all set"
 	assert.Contains(t, errorOutput, "[format output]", "should reference the conflicting flags")
 	assert.Contains(t, errorOutput, "can be", "should mention that flags cannot be set together")
+}
+
+// writeConfig writes an ini file with the given content into dir and returns
+// its path.
+func writeConfig(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return path
+}
+
+func TestFindConfigFile_PrefersVisibleNameInDir(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+
+	visible := writeConfig(t, dir, "checkmake.ini", "[minphony]\nrequired = a\n")
+	writeConfig(t, dir, ".checkmake.ini", "[minphony]\nrequired = b\n")
+
+	assert.Equal(t, visible, findConfigFile(dir, home), "checkmake.ini should win over .checkmake.ini")
+}
+
+func TestFindConfigFile_PrefersDirOverHome(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+
+	local := writeConfig(t, dir, ".checkmake.ini", "[minphony]\nrequired = a\n")
+	writeConfig(t, home, ".checkmake.ini", "[minphony]\nrequired = b\n")
+
+	assert.Equal(t, local, findConfigFile(dir, home), "the working directory should win over the home directory")
+}
+
+func TestFindConfigFile_FallsBackToHome(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+
+	global := writeConfig(t, home, ".checkmake.ini", "[minphony]\nrequired = a\n")
+
+	assert.Equal(t, global, findConfigFile(dir, home), "the home directory should be searched when the working directory has nothing")
+}
+
+func TestFindConfigFile_ReturnsEmptyWhenNothingExists(t *testing.T) {
+	assert.Equal(t, "", findConfigFile(t.TempDir(), t.TempDir()), "no candidate should yield an empty path")
+}
+
+func TestCheckmake_ListRules_UsesDotConfigInHome(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, ".checkmake.ini", "[maxbodylength]\nmaxBodyLength = 7\n[minphony]\nrequired = dot, file\n")
+	t.Setenv("HOME", home)
+
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"list-rules"})
+
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetErr(&buf)
+
+	err := cmd.Execute()
+	require.NoError(t, err, "list-rules should pick up ~/.checkmake.ini")
+
+	output := buf.String()
+	t.Logf("list-rules output:\n%s", output)
+
+	assert.Regexp(t, `7\s+lines`, output, "maxBodyLength from ~/.checkmake.ini should appear in output")
+	assert.Regexp(t, `dot,\s*file`, output, "required phonies from ~/.checkmake.ini should appear in output")
+}
+
+func TestCheckmake_ListRules_ExplicitConfigBeatsDotConfig(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, ".checkmake.ini", "[minphony]\nrequired = from, home\n")
+	t.Setenv("HOME", home)
+
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"--config", "../../fixtures/custom_rules.ini", "list-rules"})
+
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetErr(&buf)
+
+	err := cmd.Execute()
+	require.NoError(t, err, "list-rules should run with the explicit config file")
+
+	output := buf.String()
+	t.Logf("list-rules output:\n%s", output)
+
+	assert.Regexp(t, `foo,\s*bar`, output, "the file passed to --config should win")
+	assert.NotContains(t, output, "from, home", "the default lookup should be skipped when --config is passed")
 }

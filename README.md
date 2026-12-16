@@ -55,6 +55,18 @@ Use "checkmake [command] --help" for more information about a command.
                   declared PHONY.
 ```
 
+### Configuration file
+
+Without `--config`, checkmake looks for the first of these that exists:
+
+1. `./checkmake.ini`
+2. `./.checkmake.ini`
+3. `~/checkmake.ini`
+4. `~/.checkmake.ini`
+
+Passing `--config <path>` skips this lookup entirely and uses exactly the
+file given.
+
 ## Container  usage
 
 building or running a container image can be done with docker and podman.

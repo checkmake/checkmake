@@ -32,6 +32,11 @@ var (
 	output  string
 )
 
+// defaultConfigNames lists the file names checkmake looks for when the
+// --config flag is not passed. Each name is tried in the working directory
+// first and in the user's home directory second.
+var defaultConfigNames = []string{"checkmake.ini", ".checkmake.ini"}
+
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "checkmake [flags] [makefile...]",
@@ -44,7 +49,7 @@ func newRootCmd() *cobra.Command {
 				_ = cmd.Help()
 				return nil
 			}
-			return runCheckmake(args)
+			return runCheckmake(cmd, args)
 		},
 	}
 
@@ -62,7 +67,7 @@ func newRootCmd() *cobra.Command {
 		Use:   "list-rules",
 		Short: "List registered rules",
 		Run: func(cmd *cobra.Command, args []string) {
-			cfg := loadConfig()
+			cfg := loadConfig(cmd)
 			listRules(cmd.OutOrStdout(), cfg)
 		},
 	})
@@ -70,28 +75,65 @@ func newRootCmd() *cobra.Command {
 	return cmd
 }
 
-func loadConfig() *config.Config {
+// configFlagProvided reports whether --config was passed explicitly, in which
+// case the default config file lookup is skipped.
+func configFlagProvided(cmd *cobra.Command) bool {
+	flag := cmd.Root().PersistentFlags().Lookup("config")
+	return flag != nil && flag.Changed
+}
+
+// findConfigFile returns the first configuration file found under one of
+// defaultConfigNames, looking in dir first and in home second, so a
+// project-local file always wins over a global one. It returns an empty string
+// when no candidate exists.
+func findConfigFile(dir, home string) string {
+	for _, name := range defaultConfigNames {
+		candidate := filepath.Join(dir, name)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+
+	for _, name := range defaultConfigNames {
+		candidate := filepath.Join(home, name)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+
+	return ""
+}
+
+func loadConfig(cmd *cobra.Command) *config.Config {
 	if debug {
 		logger.SetLogLevel(logger.DebugLevel)
 	}
 
-	if _, err := os.Stat(cfgPath); err != nil {
+	path := cfgPath
+	if !configFlagProvided(cmd) {
+		path = findConfigFile(".", os.Getenv("HOME"))
+		if path == "" {
+			path = defaultConfigNames[0]
+		}
+	}
+
+	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
 			home := os.Getenv("HOME")
-			cfgPath = filepath.Join(home, "checkmake.ini")
+			path = filepath.Join(home, defaultConfigNames[0])
 		} else {
-			logger.Error(fmt.Sprintf("error accessing config file %q: %v", cfgPath, err))
+			logger.Error(fmt.Sprintf("error accessing config file %q: %v", path, err))
 			return &config.Config{}
 		}
 	}
 
-	cfg, cfgError := config.NewConfigFromFile(cfgPath)
+	cfg, cfgError := config.NewConfigFromFile(path)
 	if cfgError != nil {
-		logger.Info(fmt.Sprintf("Unable to parse config file %q, running with defaults", cfgPath))
+		logger.Info(fmt.Sprintf("Unable to parse config file %q, running with defaults", path))
 		return &config.Config{}
 	}
 
-	logger.Debug(fmt.Sprintf("Using configuration file: %q", cfgPath))
+	logger.Debug(fmt.Sprintf("Using configuration file: %q", path))
 	if debug {
 		if iniFile := cfg.Ini(); iniFile != nil {
 			var buf bytes.Buffer
@@ -110,8 +152,8 @@ func main() {
 	}
 }
 
-func runCheckmake(makefiles []string) error {
-	cfg := loadConfig()
+func runCheckmake(cmd *cobra.Command, makefiles []string) error {
+	cfg := loadConfig(cmd)
 	logger.Debug(fmt.Sprintf("Makefiles passed: %q", makefiles))
 
 	var violations rules.RuleViolationList
